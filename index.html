@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Linkael Ender</title>
+<style>
+body{margin:0;overflow:hidden;background:#0b1a2f;font-family:Arial;color:white}
+#background{position:fixed;width:100%;height:100%;z-index:-1;overflow:hidden}
+.cloud{position:absolute;width:200px;height:80px;background:rgba(255,255,255,0.1);border-radius:50%;filter:blur(10px);animation:moveCloud linear infinite}
+@keyframes moveCloud{from{transform:translateX(-250px)}to{transform:translateX(110vw)}}
+.rain{position:absolute;width:2px;height:15px;background:rgba(255,255,255,0.4);animation:fall linear infinite}
+@keyframes fall{from{transform:translateY(-20px)}to{transform:translateY(100vh)}}
+#flash{position:fixed;width:100%;height:100%;background:white;opacity:0;pointer-events:none}
+#menu{position:absolute;width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#081220}
+button{padding:10px 20px;margin:10px;border:none;border-radius:8px;background:#1e2f4d;color:white;font-weight:bold}
+#game{display:none;position:relative;width:100vw;height:100vh;overflow:hidden}
+#levelText{position:fixed;top:40px;width:100%;text-align:center;font-size:26px;font-weight:bold}
+#hud{position:fixed;top:10px;left:10px;font-size:14px}
+.bar{width:200px;height:15px;background:#333;margin-top:5px}
+#healthBar{height:100%;width:100%;background:lime}
+#xpBar{height:100%;width:0%;background:cyan}
+#bossBarContainer{position:fixed;top:10px;right:10px;width:200px;height:15px;background:#333;display:none}
+#bossBar{height:100%;width:100%;background:red}
+#player{position:absolute;width:0;height:0;border-left:20px solid transparent;border-right:20px solid transparent;border-bottom:40px solid cyan;bottom:80px}
+.enemy{position:absolute;width:40px;height:40px;background:red;border-radius:50%}
+.boss{position:absolute;width:120px;height:120px;background:purple;border-radius:50%}
+.bullet{position:absolute;width:4px;height:15px;background:yellow}
+.enemyBullet{position:absolute;width:6px;height:15px;background:red}
+.explosion{position:absolute;width:40px;height:40px;background:orange;border-radius:50%;animation:boom 0.4s forwards}
+@keyframes boom{0%{transform:scale(0.5);opacity:1}100%{transform:scale(2);opacity:0}}
+#controls{position:fixed;bottom:15px;width:100%;display:flex;justify-content:space-between;padding:0 25px}
+.ctrl{width:60px;height:60px;background:#1e2f4d;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:25px}
+</style>
+</head>
+<body>
+
+<div id="background"></div>
+<div id="flash"></div>
+
+<div id="menu">
+<h1>Linkael Ender</h1>
+<button onclick="startGame()">JUGAR</button>
+</div>
+
+<div id="game">
+<div id="levelText"></div>
+<div id="hud">
+Nivel: <span id="levelNumber"></span>
+<div class="bar"><div id="healthBar"></div></div>
+<div class="bar"><div id="xpBar"></div></div>
+</div>
+<div id="bossBarContainer"><div id="bossBar"></div></div>
+<div id="player"></div>
+<div id="controls">
+<div>
+<div class="ctrl" ontouchstart="left=true" ontouchend="left=false">⬅</div>
+<div class="ctrl" ontouchstart="right=true" ontouchend="right=false">➡</div>
+</div>
+<div class="ctrl" ontouchstart="shoot()">🔫</div>
+</div>
+</div>
+
+<script>
+// Fondo tormenta
+let bg=document.getElementById("background");
+for(let i=0;i<5;i++){let c=document.createElement("div");c.className="cloud";c.style.top=Math.random()*200+"px";c.style.animationDuration=(20+Math.random()*20)+"s";bg.appendChild(c);}
+for(let i=0;i<100;i++){let r=document.createElement("div");r.className="rain";r.style.left=Math.random()*100+"vw";r.style.animationDuration=(0.5+Math.random())+"s";bg.appendChild(r);}
+setInterval(()=>{if(Math.random()<0.3){flash.style.opacity=0.8;setTimeout(()=>flash.style.opacity=0,100);}},4000);
+
+// Variables del juego
+let game=document.getElementById("game"),player=document.getElementById("player");
+let level=1,health=100,xp=0,enemies=[],bullets=[],enemyBullets=[],boss=null,left=false,right=false,playerX,spawnInterval;
+
+// AUDIO: Generado con JavaScript
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+function playTone(frequency,duration=0.1){
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.type='square'; osc.frequency.value=frequency; gain.gain.setValueAtTime(0.2,audioCtx.currentTime);
+  osc.start(); osc.stop(audioCtx.currentTime+duration);
+}
+
+// Sonidos según tipo
+function playSound(type){
+  try{if(audioCtx.state==='suspended'){audioCtx.resume();}}catch(e){}
+  if(type==='shotPlayer') playTone(800,0.05);
+  if(type==='shotEnemy') playTone(400,0.05);
+  if(type==='explosionSnd') playTone(120,0.2);
+  if(type==='bgMusic'){ setInterval(()=>playTone(200,0.1),400);}
+}
+
+// Iniciar juego
+function startGame(){
+menu.style.display="none"; game.style.display="block";
+playerX=window.innerWidth/2-20; player.style.left=playerX+"px";
+updateHUD(); showLevel(); startSpawning();
+playSound('bgMusic');
+}
+
+// Spawning enemigos y boss
+function startSpawning(){clearInterval(spawnInterval); spawnInterval=setInterval(()=>{if(!boss) createEnemy();},1500); if(level==5||level==10){setTimeout(createBoss,3000);}}
+function createEnemy(){let e=document.createElement("div"); e.className="enemy"; e.style.left=Math.random()*(window.innerWidth-40)+"px"; e.style.top="-40px"; game.appendChild(e); enemies.push({el:e,y:-40});}
+function createBoss(){if(boss)return; let b=document.createElement("div");b.className="boss";b.style.top="60px";b.style.left="0px"; game.appendChild(b); let life=(level==10)?400:250; boss={el:b,health:life,max:life,dir:1}; document.getElementById("bossBarContainer").style.display="block";}
+
+// Disparos
+function shoot(){playSound('shotPlayer'); let b=document.createElement("div");b.className="bullet"; b.style.left=(playerX+18)+"px"; b.style.top=(window.innerHeight-120)+"px"; game.appendChild(b); bullets.push({el:b,y:window.innerHeight-120});}
+function shootEnemy(x,y,speed,color="red"){playSound('shotEnemy'); let eb=document.createElement("div");eb.className="enemyBullet"; eb.style.background=color; eb.style.left=x+"px"; eb.style.top=y+"px"; game.appendChild(eb); enemyBullets.push({el:eb,y:y,speed:speed});}
+
+// Loop principal
+function update(){
+if(game.style.display=="block"){
+if(left)playerX-=6; if(right)playerX+=6; if(playerX<0)playerX=0;if(playerX>window.innerWidth-40)playerX=window.innerWidth-40; player.style.left=playerX+"px";
+
+// enemigos
+for(let i=enemies.length-1;i>=0;i--){let e=enemies[i]; e.y+=3;e.el.style.top=e.y+"px"; if(Math.random()<0.01) shootEnemy(e.el.offsetLeft+18,e.y+40,6); if(e.y>window.innerHeight){health-=10;e.el.remove();enemies.splice(i,1);}}
+
+// boss
+if(boss){let x=boss.el.offsetLeft; x+=boss.dir*3; if(x<=0||x>=window.innerWidth-120) boss.dir*=-1; boss.el.style.left=x+"px"; if(Math.random()<0.02) shootEnemy(x+55,160,7,"purple"); if(Math.random()<0.005){for(let i=-3;i<=3;i++){shootEnemy(x+55+i*20,160,5+i,"orange");}}}
+
+// balas jugador
+for(let i=bullets.length-1;i>=0;i--){let b=bullets[i]; b.y-=10;b.el.style.top=b.y+"px";
+for(let j=enemies.length-1;j>=0;j--){let e=enemies[j]; if(Math.abs(b.el.offsetLeft-e.el.offsetLeft)<30 && Math.abs(b.y-e.y)<30){playSound('explosionSnd'); explode(e.el.offsetLeft,e.y); e.el.remove();enemies.splice(j,1); b.el.remove(); bullets.splice(i,1); xp+=20; if(xp>=100){level++; xp=0; showLevel(); startSpawning();} break;}}
+if(boss && Math.abs(b.el.offsetLeft-boss.el.offsetLeft)<60 && b.y<150){boss.health-=10; document.getElementById("bossBar").style.width=(boss.health/boss.max*100)+"%"; b.el.remove(); bullets.splice(i,1); if(boss.health<=0){playSound('explosionSnd'); explode(boss.el.offsetLeft,80); boss.el.remove(); boss=null; document.getElementById("bossBarContainer").style.display="none"; level++; showLevel(); startSpawning();}}
+if(b.y<0){b.el.remove(); bullets.splice(i,1);}}
+
+// balas enemigos
+for(let i=enemyBullets.length-1;i>=0;i--){let eb=enemyBullets[i]; eb.y+=eb.speed; eb.el.style.top=eb.y+"px"; if(Math.abs(eb.el.offsetLeft-playerX)<30 && eb.y>window.innerHeight-120){health-=10; eb.el.remove(); enemyBullets.splice(i,1);} if(eb.y>window.innerHeight){eb.el.remove(); enemyBullets.splice(i,1);}}
+
+// game over
+if(health<=0){alert("GAME OVER"); location.reload();}
+
+updateHUD();}
+requestAnimationFrame(update);
+}
+update();
+
+// HUD y efectos
+function updateHUD(){document.getElementById("levelNumber").innerText=level; document.getElementById("healthBar").style.width=health+"%"; document.getElementById("xpBar").style.width=xp+"%";}
+function showLevel(){let t=document.getElementById("levelText"); t.innerText="NIVEL "+level; setTimeout(()=>t.innerText="",2000);}
+function explode(x,y){playSound('explosionSnd'); let ex=document.createElement("div"); ex.className="explosion"; ex.style.left=x+"px"; ex.style.top=y+"px"; game.appendChild(ex); setTimeout(()=>ex.remove(),400);}
+</script>
+
+</body>
+</html>
